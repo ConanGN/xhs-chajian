@@ -1,4 +1,7 @@
 # Local config and secrets
+.git/
+.opengit/
+gitrepo/
 .env
 .env.*
 *.local
