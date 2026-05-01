@@ -497,7 +497,7 @@
     const textLines = getCardTextLines(card);
     const likeCount = extractLikeCount(card);
     let author = cleanAuthorName(extractAuthor(card, authorLink, textLines, likeCount, listKind), likeCount);
-    if (listKind.startsWith("profile")) {
+    if (listKind === "profileWorks") {
       author = getProfileOwnerName() || author;
     }
     let title = extractCardTitle(card, author, likeCount, textLines, listKind);
@@ -518,12 +518,33 @@
   }
 
   function detectListKind() {
-    const pageText = cleanText(document.body.innerText || "");
-    if (/\/user\/profile\//.test(location.pathname) && /点赞/.test(pageText)) return "profileLiked";
-    if (/\/user\/profile\//.test(location.pathname)) return "profileGrid";
+    if (/\/user\/profile\//.test(location.pathname)) return detectProfileListKind();
     if (location.pathname === "/explore") return "homeFeed";
     if (/search_result/.test(location.href)) return "search";
     return "generic";
+  }
+
+  function detectProfileListKind() {
+    const activeTab = getActiveProfileTabText();
+    if (/点赞/.test(activeTab)) return "profileLiked";
+    if (/收藏/.test(activeTab)) return "profileCollected";
+    if (/笔记|作品/.test(activeTab)) return "profileWorks";
+    return "profileUnknown";
+  }
+
+  function getActiveProfileTabText() {
+    const tabs = Array.from(document.querySelectorAll("div, span, button, a"))
+      .filter((node) => /^(笔记|作品|收藏|点赞)$/.test(cleanText(node.innerText || node.textContent || "")));
+
+    const active = tabs.find((node) => {
+      const className = String(node.className || "");
+      const style = window.getComputedStyle(node);
+      return /active|selected|current|tab-active/i.test(className) ||
+        Number(style.fontWeight) >= 600 ||
+        style.backgroundColor !== "rgba(0, 0, 0, 0)";
+    });
+
+    return cleanText(active?.innerText || active?.textContent || "");
   }
 
   function findCardElement(anchor) {
@@ -560,6 +581,13 @@
 
     const cleanLines = lines.map((line) => cleanAuthorName(line, likeCount)).filter(Boolean);
     const authorIndex = author ? cleanLines.findIndex((line) => line === author) : -1;
+    if ((listKind === "profileLiked" || listKind === "profileCollected") && authorIndex > 0) {
+      return cleanLines
+        .slice(0, authorIndex)
+        .filter((line) => isTitleLine(line, author, likeCount))
+        .join("")
+        .slice(0, 90);
+    }
     const sourceLines = listKind.startsWith("profile")
       ? cleanLines
       : (authorIndex > 0 ? cleanLines.slice(0, authorIndex) : cleanLines);
@@ -582,13 +610,22 @@
     }
 
     const cleaned = lines.map((line) => cleanAuthorName(line, likeCount)).filter((line) => line && !isMetaLine(line));
+    if (listKind === "profileLiked" || listKind === "profileCollected") {
+      const avatarAuthor = extractAuthorNearAvatar(card, likeCount);
+      if (avatarAuthor) return avatarAuthor;
+    }
+
     const likeIndex = likeCount ? cleaned.findIndex((line) => line === likeCount) : -1;
     if (likeIndex > 0) {
-      const beforeLike = cleaned.slice(0, likeIndex).reverse().find((line) => isAuthorLine(line) && !looksLikeTitle(line));
+      const beforeLike = cleaned.slice(0, likeIndex).reverse().find((line, reverseIndex) => {
+        const originalIndex = likeIndex - 1 - reverseIndex;
+        const hasTitleBefore = cleaned.slice(0, originalIndex).some((candidate) => isTitleLine(candidate, line, likeCount));
+        return hasTitleBefore && isAuthorLine(line) && !looksLikeTitle(line);
+      });
       if (beforeLike) return beforeLike;
     }
 
-    if (listKind.startsWith("profile")) {
+    if (listKind === "profileWorks") {
       const shortLine = cleaned.find((line) => isAuthorLine(line) && !looksLikeTitle(line));
       if (shortLine) return shortLine;
     }
@@ -599,6 +636,26 @@
       .filter((text) => text.length >= 1 && text.length <= 24)
       .filter(isAuthorLine);
     return candidates[0] || "";
+  }
+
+  function extractAuthorNearAvatar(card, likeCount = "") {
+    const avatar = Array.from(card.querySelectorAll("img"))
+      .find((img) => {
+        const rect = img.getBoundingClientRect();
+        return rect.width > 12 && rect.width <= 48 && rect.height > 12 && rect.height <= 48;
+      });
+    if (!avatar) return "";
+
+    let node = avatar.parentElement;
+    for (let depth = 0; depth < 4 && node && node !== card; depth += 1) {
+      const lines = getCardTextLines(node)
+        .map((line) => cleanAuthorName(line, likeCount))
+        .filter((line) => line && !isMetaLine(line));
+      const author = lines.find((line) => isAuthorLine(line) && !looksLikeTitle(line));
+      if (author) return author;
+      node = node.parentElement;
+    }
+    return "";
   }
 
   function extractLikeCount(card) {
