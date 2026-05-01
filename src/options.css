@@ -1,0 +1,144 @@
+body {
+  margin: 0;
+  background: #f5f7fb;
+  color: #111827;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+}
+
+.page {
+  width: min(920px, calc(100vw - 32px));
+  margin: 32px auto;
+}
+
+header,
+section,
+footer {
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 6px;
+  font-size: 26px;
+}
+
+h2 {
+  font-size: 17px;
+}
+
+p {
+  color: #667085;
+}
+
+label {
+  display: block;
+  margin-bottom: 12px;
+  color: #344054;
+  font-weight: 650;
+}
+
+input,
+select {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid #cfd6e4;
+  border-radius: 6px;
+  background: #fff;
+  color: #111827;
+  font: inherit;
+  font-weight: 400;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.checks {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.checks label,
+.enable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.checks input,
+.enable input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.field-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.field-row input[data-field] {
+  margin: 0;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: sticky;
+  bottom: 0;
+}
+
+button {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #cfd6e4;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+button.primary {
+  border-color: #1677ff;
+  background: #1677ff;
+  color: #fff;
+}
+
+#status {
+  color: #0f766e;
+}
+
+#status.error {
+  color: #b42318;
+}
+
+@media (max-width: 720px) {
+  .grid-2,
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,265 @@
+#xhs-feishu-root {
+  color: #111827;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#xhs-feishu-root * {
+  box-sizing: border-box;
+}
+
+.xhs-feishu-fab {
+  position: fixed;
+  right: 24px;
+  top: 45%;
+  z-index: 2147483646;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: #1677ff;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: 0 10px 30px rgba(22, 119, 255, 0.28);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.xhs-feishu-panel {
+  position: fixed;
+  right: 18px;
+  top: 18px;
+  bottom: 18px;
+  z-index: 2147483647;
+  display: flex;
+  width: min(440px, calc(100vw - 36px));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #d7dde8;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
+  transform: translateX(calc(100% + 28px));
+  transition: transform 180ms ease;
+}
+
+.xhs-feishu-panel[aria-hidden="false"] {
+  transform: translateX(0);
+}
+
+.xhs-feishu-panel-head,
+.xhs-feishu-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.xhs-feishu-actions {
+  border-top: 1px solid #edf0f5;
+  border-bottom: 0;
+}
+
+.xhs-feishu-panel-head strong {
+  display: block;
+  font-size: 16px;
+}
+
+.xhs-feishu-panel-head span {
+  color: #667085;
+  font-size: 12px;
+}
+
+.xhs-feishu-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: #f2f4f7;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.xhs-feishu-status {
+  min-height: 32px;
+  padding: 8px 16px;
+  color: #0f766e;
+  font-size: 13px;
+}
+
+.xhs-feishu-body {
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px 12px;
+}
+
+.xhs-feishu-section {
+  margin-bottom: 14px;
+}
+
+.xhs-feishu-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.xhs-feishu-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 9px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.xhs-feishu-row + .xhs-feishu-row {
+  margin-top: 8px;
+}
+
+.xhs-feishu-row input {
+  margin-top: 4px;
+}
+
+.xhs-feishu-row b {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.xhs-feishu-row em {
+  display: block;
+  max-height: 140px;
+  overflow: auto;
+  color: #374151;
+  font-style: normal;
+  white-space: pre-wrap;
+}
+
+.xhs-feishu-images {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.xhs-feishu-image {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 1 / 1;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.xhs-feishu-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter 160ms ease, opacity 160ms ease;
+}
+
+.xhs-feishu-image input {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.xhs-feishu-image-index {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  min-width: 22px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.72);
+  color: #fff;
+  text-align: center;
+  font-size: 12px;
+}
+
+.xhs-feishu-image-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  background: rgba(17, 24, 39, 0.55);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+}
+
+.xhs-feishu-image.is-selected .xhs-feishu-image-check {
+  border-color: #1677ff;
+  background: #1677ff;
+}
+
+.xhs-feishu-image.is-selected .xhs-feishu-image-check::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 7px;
+  height: 13px;
+  border: solid #fff;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+
+.xhs-feishu-image-skip {
+  position: absolute;
+  inset: auto 7px 7px auto;
+  display: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.72);
+  color: #fff;
+  font-size: 12px;
+}
+
+.xhs-feishu-image.is-unselected img {
+  filter: grayscale(0.65);
+  opacity: 0.45;
+}
+
+.xhs-feishu-image.is-unselected .xhs-feishu-image-skip {
+  display: block;
+}
+
+.xhs-feishu-empty {
+  margin: 0;
+  color: #667085;
+}
+
+.xhs-feishu-primary,
+.xhs-feishu-secondary {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.xhs-feishu-primary {
+  border: 1px solid #1677ff;
+  background: #1677ff;
+  color: #fff;
+}
+
+.xhs-feishu-secondary {
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  color: #344054;
+}

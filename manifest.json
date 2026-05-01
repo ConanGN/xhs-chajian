@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "XHS to Feishu Base",
+  "version": "0.1.0",
+  "description": "采集小红书笔记标题、文案、图片和评论，并保存到飞书多维表格。",
+  "permissions": ["activeTab", "storage", "scripting"],
+  "host_permissions": [
+    "https://www.xiaohongshu.com/*",
+    "https://*.xhscdn.com/*",
+    "https://*.xhscdn.net/*",
+    "https://open.feishu.cn/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.xiaohongshu.com/*"],
+      "js": ["src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "src/options.html",
+  "action": {
+    "default_title": "小红书采集到飞书",
+    "default_popup": "src/popup.html"
+  }
+}

@@ -1,0 +1,31 @@
+# Local config and secrets
+.env
+.env.*
+*.local
+config.local.*
+secrets.*
+
+# Chrome extension packages
+*.crx
+*.pem
+dist/
+build/
+release/
+*.zip
+
+# Dependencies and caches
+node_modules/
+.cache/
+.parcel-cache/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小红书采集到飞书设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>小红书采集到飞书</h1>
+      <p>填写飞书应用和多维表格信息，选择要写入的字段。</p>
+    </header>
+
+    <section>
+      <h2>飞书连接</h2>
+      <label>App ID <input id="appId" autocomplete="off"></label>
+      <label>App Secret <input id="appSecret" type="password" autocomplete="off"></label>
+      <label>多维表格链接 <input id="baseUrl"></label>
+      <div class="grid-2">
+        <label>App Token <input id="appToken"></label>
+        <label>Table ID <input id="tableId"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>默认保存</h2>
+      <div class="grid-2">
+        <label>默认状态
+          <select id="defaultStatus">
+            <option value="未处理">未处理</option>
+            <option value="已处理">已处理</option>
+          </select>
+        </label>
+        <label>默认评论数量 <input id="commentLimit" type="number" min="0" max="20"></label>
+      </div>
+      <label>默认标签，多选项用逗号分隔 <input id="defaultTags" placeholder="例如：人字拖,爆款参考"></label>
+      <div class="checks">
+        <label><input id="saveImageAttachments" type="checkbox"> 上传图片到飞书附件</label>
+        <label><input id="saveImageUrls" type="checkbox"> 保存图片 URL</label>
+        <label><input id="fillTailEmptyRecordFirst" type="checkbox"> 优先填充末尾空行</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>字段映射</h2>
+      <div id="fieldRows" class="field-rows"></div>
+    </section>
+
+    <footer>
+      <button id="save" class="primary">保存设置</button>
+      <button id="parse" type="button">从链接解析</button>
+      <button id="test" type="button">测试连接并读取字段</button>
+      <span id="status"></span>
+    </footer>
+  </main>
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
