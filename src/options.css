@@ -39,6 +39,12 @@ p {
   color: #667085;
 }
 
+.section-note {
+  margin-bottom: 16px;
+  color: #667085;
+  font-size: 13px;
+}
+
 label {
   display: block;
   margin-bottom: 12px;

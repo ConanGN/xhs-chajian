@@ -4,7 +4,14 @@ const FEISHU_API = "https://open.feishu.cn/open-apis";
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "SAVE_TO_FEISHU") {
-    saveToFeishu(message.payload)
+    saveDetailToFeishu(message.payload)
+      .then((result) => sendResponse({ ok: true, result }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === "SAVE_LIST_TO_FEISHU") {
+    saveListToFeishu(message.payload)
       .then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
@@ -23,13 +30,13 @@ async function getSettings() {
   return mergeSettings(saved);
 }
 
-async function saveToFeishu(payload) {
+async function saveDetailToFeishu(payload) {
   const settings = await getSettings();
   validateSettings(settings);
 
   const token = await getTenantAccessToken(settings);
   const baseFields = await listFields(token, settings);
-  const availableFieldNames = new Set(baseFields.map((field) => field.field_name || field.name).filter(Boolean));
+  const availableFieldNames = getFieldNameSet(baseFields);
   const uploadFailures = [];
   const attachmentTokens = [];
 
@@ -51,21 +58,70 @@ async function saveToFeishu(payload) {
     }
   }
 
-  const skippedFields = getSkippedFields(settings, availableFieldNames);
-  const record = buildRecord(payload, settings, attachmentTokens, availableFieldNames);
-  if (!Object.keys(record).length) {
-    throw new Error("没有可写入的字段，请在设置页确认字段映射和多维表格字段名。");
-  }
-  const emptyRecordId = settings.fillTailEmptyRecordFirst
-    ? await findFirstTailEmptyRecordId(token, settings, availableFieldNames)
-    : "";
-  const saved = emptyRecordId
-    ? await updateRecord(token, settings, emptyRecordId, record)
-    : await createRecord(token, settings, record);
+  const skippedFields = getSkippedFields(settings.enabledFields, settings.fieldMap, FIELD_LABELS, availableFieldNames);
+  const record = buildDetailRecord(payload, settings, attachmentTokens, availableFieldNames);
+  const saved = await saveRecordWithTailEmpty(token, settings, record, settings.enabledFields, settings.fieldMap, availableFieldNames);
 
   return {
-    recordId: saved?.record?.record_id || saved?.data?.record?.record_id || emptyRecordId || "",
-    mode: emptyRecordId ? "updated-empty-record" : "created-record",
+    ...saved,
+    uploadFailures,
+    skippedFields
+  };
+}
+
+async function saveListToFeishu(payload) {
+  const settings = await getSettings();
+  validateSettings(settings);
+
+  const items = (payload?.items || []).filter((item) => item.selected !== false);
+  if (!items.length) throw new Error("请先选择要保存的笔记。");
+
+  const token = await getTenantAccessToken(settings);
+  await ensureListFields(token, settings);
+  const baseFields = await listFields(token, settings);
+  const availableFieldNames = getFieldNameSet(baseFields);
+
+  const results = [];
+  const uploadFailures = [];
+  const skippedFields = getSkippedFields(
+    settings.listEnabledFields,
+    settings.listFieldMap,
+    LIST_FIELD_LABELS,
+    availableFieldNames
+  );
+
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const attachmentTokens = [];
+    if (
+      settings.saveImageAttachments &&
+      settings.listEnabledFields.coverAttachment &&
+      availableFieldNames.has(settings.listFieldMap.coverAttachment) &&
+      item.coverUrl
+    ) {
+      try {
+        const uploaded = await uploadImage(token, settings.appToken, item.coverUrl, index + 1);
+        attachmentTokens.push(uploaded);
+      } catch (error) {
+        uploadFailures.push({ url: item.coverUrl, title: item.title || "", reason: error.message || String(error) });
+      }
+    }
+
+    const record = buildListRecord(item, settings, attachmentTokens, availableFieldNames);
+    const saved = await saveRecordWithTailEmpty(
+      token,
+      settings,
+      record,
+      settings.listEnabledFields,
+      settings.listFieldMap,
+      availableFieldNames
+    );
+    results.push({ title: item.title || "", ...saved });
+  }
+
+  return {
+    savedCount: results.length,
+    results,
     uploadFailures,
     skippedFields
   };
@@ -126,6 +182,31 @@ async function listFields(token, settings) {
   return data.data?.items || [];
 }
 
+async function createField(token, settings, fieldName, fieldType) {
+  return feishuFetch(
+    `/bitable/v1/apps/${encodeURIComponent(settings.appToken)}/tables/${encodeURIComponent(settings.tableId)}/fields`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        field_name: fieldName,
+        type: fieldType
+      })
+    },
+    token
+  );
+}
+
+async function ensureListFields(token, settings) {
+  const fields = await listFields(token, settings);
+  const existing = getFieldNameSet(fields);
+  const missing = Object.entries(settings.listEnabledFields)
+    .filter(([key, enabled]) => enabled && settings.listFieldMap[key] && !existing.has(settings.listFieldMap[key]));
+
+  for (const [key] of missing) {
+    await createField(token, settings, settings.listFieldMap[key], LIST_FIELD_CREATE_TYPES[key] || FEISHU_FIELD_TYPES.text);
+  }
+}
+
 async function createRecord(token, settings, fields) {
   return feishuFetch(
     `/bitable/v1/apps/${encodeURIComponent(settings.appToken)}/tables/${encodeURIComponent(settings.tableId)}/records`,
@@ -157,10 +238,28 @@ async function listRecords(token, settings) {
   return data.data?.items || [];
 }
 
-async function findFirstTailEmptyRecordId(token, settings, availableFieldNames) {
+async function saveRecordWithTailEmpty(token, settings, record, enabledFields, fieldMap, availableFieldNames) {
+  if (!Object.keys(record).length) {
+    throw new Error("没有可写入的字段，请在设置页确认字段映射和多维表格字段名。");
+  }
+
+  const emptyRecordId = settings.fillTailEmptyRecordFirst
+    ? await findFirstTailEmptyRecordId(token, settings, enabledFields, fieldMap, availableFieldNames)
+    : "";
+  const saved = emptyRecordId
+    ? await updateRecord(token, settings, emptyRecordId, record)
+    : await createRecord(token, settings, record);
+
+  return {
+    recordId: saved?.record?.record_id || saved?.data?.record?.record_id || emptyRecordId || "",
+    mode: emptyRecordId ? "updated-empty-record" : "created-record"
+  };
+}
+
+async function findFirstTailEmptyRecordId(token, settings, enabledFields, fieldMap, availableFieldNames) {
   const records = await listRecords(token, settings);
-  const mappedFields = Object.entries(settings.fieldMap)
-    .filter(([key, fieldName]) => settings.enabledFields[key] && fieldName && availableFieldNames.has(fieldName))
+  const mappedFields = Object.entries(fieldMap)
+    .filter(([key, fieldName]) => enabledFields[key] && fieldName && availableFieldNames.has(fieldName))
     .map(([, fieldName]) => fieldName);
 
   let lastNonEmptyIndex = -1;
@@ -184,7 +283,7 @@ function isEmptyFieldValue(value) {
   return false;
 }
 
-function buildRecord(payload, settings, attachmentTokens, availableFieldNames) {
+function buildDetailRecord(payload, settings, attachmentTokens, availableFieldNames) {
   const fields = {};
   const enabled = settings.enabledFields;
   const map = settings.fieldMap;
@@ -210,7 +309,7 @@ function buildRecord(payload, settings, attachmentTokens, availableFieldNames) {
   }
   if (canWrite("savedAt")) fields[map.savedAt] = Date.now();
   if (canWrite("status") && settings.defaultStatus) fields[map.status] = settings.defaultStatus;
-  if (canWrite("tags") && settings.defaultTags?.length) fields[map.tags] = settings.defaultTags;
+  if (canWrite("tags") && settings.defaultTags?.length) fields[map.tags] = settings.defaultTags.join("、");
   if (canWrite("imageAttachments") && attachmentTokens.length) {
     fields[map.imageAttachments] = attachmentTokens.map((item) => ({
       file_token: item.fileToken,
@@ -225,10 +324,45 @@ function buildRecord(payload, settings, attachmentTokens, availableFieldNames) {
   }
 }
 
-function getSkippedFields(settings, availableFieldNames) {
-  return Object.entries(settings.enabledFields)
-    .filter(([key, enabled]) => enabled && settings.fieldMap[key] && !availableFieldNames.has(settings.fieldMap[key]))
-    .map(([key]) => FIELD_LABELS[key] || key);
+function buildListRecord(item, settings, attachmentTokens, availableFieldNames) {
+  const fields = {};
+  const enabled = settings.listEnabledFields;
+  const map = settings.listFieldMap;
+
+  if (canWrite("title")) fields[map.title] = item.title || "";
+  if (canWrite("noteUrl")) fields[map.noteUrl] = { text: item.title || "小红书笔记", link: item.noteUrl || "" };
+  if (canWrite("coverUrl") && settings.saveImageUrls && item.coverUrl) fields[map.coverUrl] = item.coverUrl;
+  if (canWrite("author")) fields[map.author] = item.author || "";
+  if (canWrite("authorUrl")) fields[map.authorUrl] = { text: item.author || "作者主页", link: item.authorUrl || "" };
+  if (canWrite("likeCount")) fields[map.likeCount] = item.likeCount || "";
+  if (canWrite("sourcePage")) fields[map.sourcePage] = item.sourcePage || "";
+  if (canWrite("collectType")) fields[map.collectType] = "列表页浅采集";
+  if (canWrite("isVideo")) fields[map.isVideo] = item.isVideo ? "是" : "否";
+  if (canWrite("savedAt")) fields[map.savedAt] = Date.now();
+  if (canWrite("status") && settings.defaultStatus) fields[map.status] = settings.defaultStatus;
+  if (canWrite("tags") && settings.defaultTags?.length) fields[map.tags] = settings.defaultTags.join("、");
+  if (canWrite("coverAttachment") && attachmentTokens.length) {
+    fields[map.coverAttachment] = attachmentTokens.map((upload) => ({
+      file_token: upload.fileToken,
+      name: upload.name
+    }));
+  }
+
+  return fields;
+
+  function canWrite(key) {
+    return Boolean(enabled[key] && map[key] && availableFieldNames.has(map[key]));
+  }
+}
+
+function getSkippedFields(enabledFields, fieldMap, labels, availableFieldNames) {
+  return Object.entries(enabledFields)
+    .filter(([key, enabled]) => enabled && fieldMap[key] && !availableFieldNames.has(fieldMap[key]))
+    .map(([key]) => labels[key] || key);
+}
+
+function getFieldNameSet(fields) {
+  return new Set(fields.map((field) => field.field_name || field.name).filter(Boolean));
 }
 
 async function uploadImage(token, appToken, imageUrl, index) {

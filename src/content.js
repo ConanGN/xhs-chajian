@@ -8,7 +8,11 @@
     fabDragging: false,
     fabMoved: false,
     fabStartY: 0,
-    fabStartTop: 0
+    fabStartTop: 0,
+    selectedCards: new Map(),
+    cardObserver: null,
+    panelMode: "detail",
+    listPreviewItems: []
   };
 
   const root = document.createElement("div");
@@ -17,6 +21,7 @@
   root.innerHTML = `
     <button class="xhs-feishu-fab" type="button">采集</button>
     <aside class="xhs-feishu-panel" aria-hidden="true">
+      <div class="xhs-feishu-resize-handle" title="拖动调整宽度"></div>
       <div class="xhs-feishu-panel-head">
         <div>
           <strong>小红书采集</strong>
@@ -31,78 +36,150 @@
         <button class="xhs-feishu-primary" type="button" data-action="save">保存到飞书</button>
       </div>
     </aside>
+    <div class="xhs-feishu-listbar" aria-hidden="true">
+      <span class="xhs-feishu-list-count">已选 0 篇</span>
+      <button class="xhs-feishu-list-save" type="button">抓取预览</button>
+      <button class="xhs-feishu-list-clear" type="button">清空</button>
+    </div>
   `;
 
   const fab = root.querySelector(".xhs-feishu-fab");
   const panel = root.querySelector(".xhs-feishu-panel");
+  const resizeHandle = root.querySelector(".xhs-feishu-resize-handle");
   const close = root.querySelector(".xhs-feishu-close");
   const body = root.querySelector(".xhs-feishu-body");
   const status = root.querySelector(".xhs-feishu-status");
+  const listBar = root.querySelector(".xhs-feishu-listbar");
+  const listCount = root.querySelector(".xhs-feishu-list-count");
+  const refreshButton = root.querySelector("[data-action='refresh']");
+  const saveButton = root.querySelector("[data-action='save']");
 
-  chrome.storage.local.get(["fabTop"]).then((settings) => {
-    const top = clampFabTop(Number(settings.fabTop || window.innerHeight * 0.45));
-    fab.style.top = `${top}px`;
-  });
+  setupDetailFab();
+  setupDetailPanel();
+  setupPanelResize();
+  setupListCollector();
+  updateDetailFabVisibility();
 
-  fab.addEventListener("pointerdown", (event) => {
-    state.fabDragging = true;
-    state.fabMoved = false;
-    state.fabStartY = event.clientY;
-    state.fabStartTop = fab.getBoundingClientRect().top;
-    fab.setPointerCapture(event.pointerId);
-  });
-
-  fab.addEventListener("pointermove", (event) => {
-    if (!state.fabDragging) return;
-    const delta = event.clientY - state.fabStartY;
-    if (Math.abs(delta) > 4) state.fabMoved = true;
-    if (!state.fabMoved) return;
-    const top = clampFabTop(state.fabStartTop + delta);
-    fab.style.top = `${top}px`;
-  });
-
-  fab.addEventListener("pointerup", (event) => {
-    if (!state.fabDragging) return;
-    state.fabDragging = false;
-    fab.releasePointerCapture(event.pointerId);
-    if (state.fabMoved) {
-      chrome.storage.local.set({ fabTop: Math.round(fab.getBoundingClientRect().top) });
-    }
-  });
-
-  fab.addEventListener("click", async () => {
-    if (state.fabMoved) {
-      state.fabMoved = false;
-      return;
-    }
-    const settings = await chrome.storage.local.get(["commentLimit"]);
-    state.data = collectNote(Number(settings.commentLimit || 5));
-    render();
-    openPanel();
-  });
-
-  close.addEventListener("click", closePanel);
-  root.querySelector("[data-action='refresh']").addEventListener("click", () => {
-    chrome.storage.local.get(["commentLimit"]).then((settings) => {
-      state.data = collectNote(Number(settings.commentLimit || 5));
-      render("已重新采集当前页面。");
+  function setupDetailFab() {
+    chrome.storage.local.get(["fabTop"]).then((settings) => {
+      const top = clampFabTop(Number(settings.fabTop || window.innerHeight * 0.45));
+      fab.style.top = `${top}px`;
     });
-  });
-  root.querySelector("[data-action='save']").addEventListener("click", save);
 
-  body.addEventListener("change", (event) => {
-    const target = event.target;
-    if (!target.matches("input[type='checkbox']") || !state.data) return;
-    const { group, index } = target.dataset;
-    if (group === "title" || group === "content" || group === "noteUrl") {
-      state.data[group].selected = target.checked;
-    }
+    fab.addEventListener("pointerdown", (event) => {
+      state.fabDragging = true;
+      state.fabMoved = false;
+      state.fabStartY = event.clientY;
+      state.fabStartTop = fab.getBoundingClientRect().top;
+      fab.setPointerCapture(event.pointerId);
+    });
+
+    fab.addEventListener("pointermove", (event) => {
+      if (!state.fabDragging) return;
+      const delta = event.clientY - state.fabStartY;
+      if (Math.abs(delta) > 4) state.fabMoved = true;
+      if (!state.fabMoved) return;
+      fab.style.top = `${clampFabTop(state.fabStartTop + delta)}px`;
+    });
+
+    fab.addEventListener("pointerup", (event) => {
+      if (!state.fabDragging) return;
+      state.fabDragging = false;
+      fab.releasePointerCapture(event.pointerId);
+      if (state.fabMoved) {
+        chrome.storage.local.set({ fabTop: Math.round(fab.getBoundingClientRect().top) });
+      }
+    });
+
+    fab.addEventListener("click", async () => {
+      if (state.fabMoved) {
+        state.fabMoved = false;
+        return;
+      }
+      const settings = await chrome.storage.local.get(["commentLimit"]);
+      state.data = collectDetailNote(Number(settings.commentLimit || 5));
+      renderDetailPanel();
+      openPanel();
+    });
+  }
+
+  function setupDetailPanel() {
+    close.addEventListener("click", closePanel);
+    refreshButton.addEventListener("click", () => {
+      if (state.panelMode === "list") {
+        openListPreview();
+        return;
+      }
+      chrome.storage.local.get(["commentLimit"]).then((settings) => {
+        state.data = collectDetailNote(Number(settings.commentLimit || 5));
+        renderDetailPanel("已重新采集当前页面。");
+      });
+    });
+    saveButton.addEventListener("click", () => {
+      if (state.panelMode === "list") {
+        uploadListPreview();
+        return;
+      }
+      saveDetail();
+    });
+
+    body.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!target.matches("input[type='checkbox']") || !state.data) return;
+      const { group, index } = target.dataset;
+      if (group === "title" || group === "content" || group === "noteUrl") {
+        state.data[group].selected = target.checked;
+      }
     if (group === "image") {
       state.data.images[Number(index)].selected = target.checked;
-      render(status.textContent);
+      renderDetailPanel(status.textContent);
     }
     if (group === "comment") state.data.comments[Number(index)].selected = target.checked;
+    if (group === "listItem") {
+      state.listPreviewItems[Number(index)].selected = target.checked;
+    }
   });
+  }
+
+  function setupPanelResize() {
+    chrome.storage.local.get(["panelWidth"]).then((settings) => {
+      const width = clampPanelWidth(Number(settings.panelWidth || 0));
+      if (width) panel.style.width = `${width}px`;
+    });
+
+    let resizing = false;
+    let startX = 0;
+    let startWidth = 0;
+
+    resizeHandle.addEventListener("pointerdown", (event) => {
+      resizing = true;
+      startX = event.clientX;
+      startWidth = panel.getBoundingClientRect().width;
+      resizeHandle.setPointerCapture(event.pointerId);
+      document.documentElement.classList.add("xhs-feishu-resizing");
+    });
+
+    resizeHandle.addEventListener("pointermove", (event) => {
+      if (!resizing) return;
+      panel.style.width = `${clampPanelWidth(startWidth + (startX - event.clientX))}px`;
+    });
+
+    resizeHandle.addEventListener("pointerup", (event) => {
+      if (!resizing) return;
+      resizing = false;
+      resizeHandle.releasePointerCapture(event.pointerId);
+      document.documentElement.classList.remove("xhs-feishu-resizing");
+      chrome.storage.local.set({ panelWidth: Math.round(panel.getBoundingClientRect().width) });
+    });
+  }
+
+  function setupListCollector() {
+    root.querySelector(".xhs-feishu-list-save").addEventListener("click", openListPreview);
+    root.querySelector(".xhs-feishu-list-clear").addEventListener("click", clearSelectedCards);
+    scanListCards();
+    state.cardObserver = new MutationObserver(debounce(scanListCards, 300));
+    state.cardObserver.observe(document.body, { childList: true, subtree: true });
+  }
 
   function openPanel() {
     panel.setAttribute("aria-hidden", "false");
@@ -118,8 +195,20 @@
     return Math.max(margin, Math.min(window.innerHeight - buttonSize - margin, value));
   }
 
-  function render(message = "") {
+  function clampPanelWidth(value) {
+    if (!value) return 0;
+    const min = state.panelMode === "list" ? 560 : 420;
+    const maxLimit = state.panelMode === "list" ? 860 : 720;
+    const max = Math.min(maxLimit, Math.max(min, window.innerWidth - 48));
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function renderDetailPanel(message = "") {
     if (!state.data) return;
+    state.panelMode = "detail";
+    panel.classList.remove("is-list-mode");
+    refreshButton.textContent = "重新采集";
+    saveButton.textContent = "保存到飞书";
     status.textContent = message;
     const imagesHtml = state.data.images.length
       ? state.data.images.map((image, index) => `
@@ -171,7 +260,7 @@
     `;
   }
 
-  async function save() {
+  async function saveDetail() {
     if (!state.data || state.saving) return;
     state.saving = true;
     status.textContent = "正在保存到飞书...";
@@ -194,7 +283,7 @@
     }
   }
 
-  function collectNote(commentLimit) {
+  function collectDetailNote(commentLimit) {
     return {
       title: { value: getTitle(), selected: true },
       content: { value: getContent(), selected: true },
@@ -202,6 +291,393 @@
       images: getImages().map((url) => ({ url, selected: true })),
       comments: getComments(commentLimit).map((item) => ({ ...item, selected: true }))
     };
+  }
+
+  function scanListCards() {
+    const cards = getListCards();
+    cards.forEach(({ card, data }) => attachCardSelector(card, data));
+    updateDetailFabVisibility();
+    refreshListBar();
+  }
+
+  function updateDetailFabVisibility() {
+    fab.style.display = isDetailPage() ? "" : "none";
+  }
+
+  function isDetailPage() {
+    return /^\/explore\/[^/?#]+/.test(location.pathname);
+  }
+
+  function isListPage() {
+    return !isDetailPage() && (
+      location.pathname === "/explore" ||
+      /\/user\/profile\//.test(location.pathname) ||
+      /search_result/.test(location.href)
+    );
+  }
+
+  function getListCards() {
+    const anchors = Array.from(document.querySelectorAll("a[href*='/explore/'], a[href*='/discovery/item/']"));
+    const results = [];
+    const seen = new Set();
+
+    for (const anchor of anchors) {
+      const noteUrl = normalizeNoteUrl(anchor.href);
+      if (!noteUrl || seen.has(noteUrl)) continue;
+      const card = findCardElement(anchor);
+      if (!card || card.querySelector(".xhs-feishu-card-check")) continue;
+      const image = findCoverImage(card);
+      if (!image) continue;
+      const data = extractListCardData(card, anchor, image, noteUrl);
+      if (!data.title && !data.coverUrl) continue;
+      seen.add(noteUrl);
+      results.push({ card, data });
+    }
+
+    return results;
+  }
+
+  function attachCardSelector(card, data) {
+    card.classList.add("xhs-feishu-card");
+    if (getComputedStyle(card).position === "static") card.style.position = "relative";
+
+    const button = document.createElement("button");
+    button.className = "xhs-feishu-card-check";
+    button.type = "button";
+    button.title = "选择这篇笔记";
+    button.setAttribute("aria-label", "选择这篇笔记");
+    button.dataset.noteUrl = data.noteUrl;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleListCard(data, card, button);
+    });
+
+    card.appendChild(button);
+    syncCardSelectedState(card, button, state.selectedCards.has(data.noteUrl));
+  }
+
+  function toggleListCard(data, card, button) {
+    if (state.selectedCards.has(data.noteUrl)) {
+      state.selectedCards.delete(data.noteUrl);
+      syncCardSelectedState(card, button, false);
+    } else {
+      state.selectedCards.set(data.noteUrl, { ...data, selected: true });
+      syncCardSelectedState(card, button, true);
+    }
+    refreshListBar();
+  }
+
+  function syncCardSelectedState(card, button, selected) {
+    button.classList.toggle("is-selected", selected);
+  }
+
+  function refreshListBar(message = "") {
+    const count = state.selectedCards.size;
+    listCount.textContent = message || `已选 ${count} 篇`;
+    listBar.setAttribute("aria-hidden", count ? "false" : "true");
+  }
+
+  function clearSelectedCards() {
+    state.selectedCards.clear();
+    document.querySelectorAll(".xhs-feishu-card-check.is-selected").forEach((button) => {
+      button.classList.remove("is-selected");
+    });
+    refreshListBar();
+  }
+
+  function openListPreview() {
+    const items = Array.from(state.selectedCards.values()).map((item) => ({
+      ...item,
+      selected: true
+    }));
+    if (!items.length) return;
+    state.panelMode = "list";
+    panel.classList.add("is-list-mode");
+    state.listPreviewItems = items;
+    chrome.storage.local.get(["panelWidth"]).then((settings) => {
+      if (!settings.panelWidth) panel.style.width = `${clampPanelWidth(720)}px`;
+    });
+    refreshButton.textContent = "重新抓取";
+    saveButton.textContent = "上传到飞书";
+    status.textContent = `已抓取 ${items.length} 篇，请确认后上传。`;
+    body.innerHTML = renderListPreview(items);
+    openPanel();
+  }
+
+  function renderListPreview(items) {
+    const rows = items.map((item, index) => `
+      <label class="xhs-feishu-list-preview-row">
+        <span class="xhs-feishu-preview-check-wrap">
+          <input type="checkbox" data-group="listItem" data-index="${index}" ${item.selected ? "checked" : ""}>
+          <span class="xhs-feishu-preview-check" aria-hidden="true"></span>
+        </span>
+        <img src="${escapeAttr(item.coverUrl || "")}" alt="封面">
+        <span class="xhs-feishu-list-preview-main">
+          <b>${escapeHtml(item.title || "未识别标题")}</b>
+          <em>${escapeHtml(item.noteUrl || "")}</em>
+        </span>
+        <span>${escapeHtml(item.author || "未识别")}</span>
+        <span>${escapeHtml(item.likeCount || "")}</span>
+        <span>${item.isVideo ? "是" : "否"}</span>
+      </label>
+    `).join("");
+
+    return `
+      <section class="xhs-feishu-section">
+        <h3>列表页批量采集</h3>
+        <div class="xhs-feishu-list-preview-head">
+          <span>选择</span>
+          <span>封面</span>
+          <span>标题 / 链接</span>
+          <span>作者</span>
+          <span>点赞数</span>
+          <span>视频</span>
+        </div>
+        <div class="xhs-feishu-list-preview">${rows}</div>
+      </section>
+    `;
+  }
+
+  async function uploadListPreview() {
+    syncListPreviewSelectionFromDom();
+    const items = state.listPreviewItems.filter((item) => item.selected);
+    if (!items.length || state.saving) return;
+    state.saving = true;
+    status.textContent = `正在上传 ${items.length} 篇到飞书...`;
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: "SAVE_LIST_TO_FEISHU",
+        payload: { items }
+      });
+      if (!response?.ok) throw new Error(response?.error || "批量保存失败");
+      const failures = response.result?.uploadFailures || [];
+      const skipped = response.result?.skippedFields || [];
+      const parts = [`已上传 ${response.result?.savedCount || items.length} 篇。`];
+      if (failures.length) parts.push(`${failures.length} 张封面附件上传失败，已保留 URL。`);
+      if (skipped.length) parts.push(`跳过字段：${skipped.join("、")}。`);
+      clearSelectedCards();
+      status.textContent = parts.join(" ");
+    } catch (error) {
+      status.textContent = error.message || String(error);
+    } finally {
+      state.saving = false;
+    }
+  }
+
+  function syncListPreviewSelectionFromDom() {
+    body.querySelectorAll('[data-group="listItem"]').forEach((input) => {
+      const index = Number(input.dataset.index);
+      if (state.listPreviewItems[index]) {
+        state.listPreviewItems[index].selected = input.checked;
+      }
+    });
+  }
+
+  function extractListCardData(card, anchor, image, noteUrl) {
+    const listKind = detectListKind();
+    const authorLink = findAuthorLink(card);
+    const textLines = getCardTextLines(card);
+    const likeCount = extractLikeCount(card);
+    let author = cleanAuthorName(extractAuthor(card, authorLink, textLines, likeCount, listKind), likeCount);
+    let title = extractCardTitle(card, author, likeCount, textLines, listKind);
+    const fixed = fixSwappedTitleAuthor(title, author, textLines, likeCount);
+    title = fixed.title;
+    author = fixed.author;
+    return {
+      title,
+      noteUrl,
+      coverUrl: normalizeImageUrl(image.currentSrc || image.src),
+      author,
+      authorUrl: authorLink ? new URL(authorLink.href, location.href).href.split("?")[0] : "",
+      likeCount,
+      sourcePage: detectSourcePage(),
+      collectType: "列表页浅采集",
+      isVideo: isVideoCard(card)
+    };
+  }
+
+  function detectListKind() {
+    const pageText = cleanText(document.body.innerText || "");
+    if (/\/user\/profile\//.test(location.pathname) && /点赞/.test(pageText)) return "profileLiked";
+    if (/\/user\/profile\//.test(location.pathname)) return "profileGrid";
+    if (location.pathname === "/explore") return "homeFeed";
+    if (/search_result/.test(location.href)) return "search";
+    return "generic";
+  }
+
+  function findCardElement(anchor) {
+    let node = anchor;
+    for (let i = 0; i < 6 && node && node !== document.body; i += 1) {
+      const rect = node.getBoundingClientRect();
+      const img = findCoverImage(node);
+      if (img && rect.width >= 120 && rect.height >= 160) return node;
+      node = node.parentElement;
+    }
+    return anchor;
+  }
+
+  function findCoverImage(card) {
+    const images = Array.from(card.querySelectorAll("img"));
+    return images
+      .filter((img) => {
+        const rect = img.getBoundingClientRect();
+        const src = img.currentSrc || img.src || "";
+        return src && rect.width >= 120 && rect.height >= 120 && !isAvatarOrIcon(img, rect);
+      })
+      .sort((a, b) => {
+        const ar = a.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        return br.width * br.height - ar.width * ar.height;
+      })[0] || null;
+  }
+
+  function extractCardTitle(card, author = "", likeCount = "", lines = getCardTextLines(card), listKind = "generic") {
+    const explicit = Array.from(card.querySelectorAll("[class*='title']"))
+      .map((node) => cleanText(node.innerText || node.textContent || ""))
+      .find((text) => isTitleLine(text, author, likeCount));
+    if (explicit) return explicit;
+
+    const cleanLines = lines.map((line) => cleanAuthorName(line, likeCount)).filter(Boolean);
+    const authorIndex = author ? cleanLines.findIndex((line) => line === author) : -1;
+    const sourceLines = listKind.startsWith("profile")
+      ? cleanLines
+      : (authorIndex > 0 ? cleanLines.slice(0, authorIndex) : cleanLines);
+    const titleLines = sourceLines
+      .filter((line) => isTitleLine(line, author, likeCount));
+    return (titleLines.sort((a, b) => scoreTitleLine(b) - scoreTitleLine(a))[0] || "").slice(0, 90);
+  }
+
+  function findAuthorLink(card) {
+    const links = Array.from(card.querySelectorAll("a[href*='/user/profile/']"));
+    return links[0] || null;
+  }
+
+  function extractAuthor(card, authorLink, lines = getCardTextLines(card), likeCount = "", listKind = "generic") {
+    if (authorLink) {
+      const text = getCardTextLines(authorLink)
+        .map((line) => cleanAuthorName(line))
+        .find((line) => isAuthorLine(line));
+      if (text) return text;
+    }
+
+    const cleaned = lines.map((line) => cleanAuthorName(line, likeCount)).filter(Boolean);
+    const likeIndex = likeCount ? cleaned.findIndex((line) => line === likeCount) : -1;
+    if (likeIndex > 0) {
+      const beforeLike = cleaned.slice(0, likeIndex).reverse().find((line) => isAuthorLine(line) && !looksLikeTitle(line));
+      if (beforeLike) return beforeLike;
+    }
+
+    if (listKind.startsWith("profile")) {
+      const shortLine = cleaned.find((line) => isAuthorLine(line) && !looksLikeTitle(line));
+      if (shortLine) return shortLine;
+    }
+
+    const candidates = Array.from(card.querySelectorAll("[class*='author'], [class*='name'], a[href*='/user/profile/']"))
+      .map((node) => cleanAuthorName(cleanText(node.innerText || node.textContent || "")))
+      .filter((text) => text.length >= 1 && text.length <= 24)
+      .filter(isAuthorLine);
+    return candidates[0] || "";
+  }
+
+  function extractLikeCount(card) {
+    const lines = getCardTextLines(card);
+    const matches = lines.flatMap((line) => line.match(/(?:^|\s)(\d+(?:\.\d+)?\s*[万wW]?)(?:\s|$)/g) || [])
+      .map(cleanText);
+    return matches[matches.length - 1] || "";
+  }
+
+  function getCardTextLines(node) {
+    return cleanText(node.innerText || node.textContent || "")
+      .split("\n")
+      .map(cleanText)
+      .filter(Boolean);
+  }
+
+  function isTitleLine(text, author, likeCount) {
+    if (!text || text.length < 2 || text.length > 90) return false;
+    if (author && text === author) return false;
+    if (likeCount && text === likeCount) return false;
+    if (/^\d+(?:\.\d+)?\s*[万wW]?$/.test(text)) return false;
+    if (/^(赞|点赞|收藏|评论|分享|笔记|关注)$/.test(text)) return false;
+    return true;
+  }
+
+  function scoreTitleLine(text) {
+    let score = Math.min(text.length, 40);
+    if (/[！!？?，,。~～]/.test(text)) score += 8;
+    if (/[鞋拖洞穿显高可爱]/.test(text)) score += 6;
+    if (/^\d/.test(text)) score -= 20;
+    return score;
+  }
+
+  function looksLikeTitle(text) {
+    if (!text) return false;
+    if (text.length >= 9) return true;
+    return /[！!？?，,。~～]|鞋|拖|洞洞|穿|显高|可爱|必备|推荐/.test(text);
+  }
+
+  function looksLikeAuthor(text) {
+    return isAuthorLine(text) && !looksLikeTitle(text);
+  }
+
+  function fixSwappedTitleAuthor(title, author, lines, likeCount) {
+    if (looksLikeTitle(author) && looksLikeAuthor(title)) {
+      return { title: author, author: title };
+    }
+
+    if (!author || looksLikeTitle(author)) {
+      const cleaned = lines.map((line) => cleanAuthorName(line, likeCount)).filter(Boolean);
+      const titleIndex = cleaned.findIndex((line) => line === title);
+      const afterTitle = cleaned.slice(Math.max(0, titleIndex + 1)).find((line) => looksLikeAuthor(line));
+      if (afterTitle) return { title, author: afterTitle };
+    }
+
+    return { title, author };
+  }
+
+  function isAuthorLine(text) {
+    if (!text || text.length > 24) return false;
+    if (/^\d/.test(text)) return false;
+    if (/赞|点赞|收藏|评论|分享/.test(text)) return false;
+    if (/\d+(?:\.\d+)?\s*[万wW]?$/.test(text)) return false;
+    return true;
+  }
+
+  function cleanAuthorName(value, likeCount = "") {
+    let text = cleanText(value);
+    if (likeCount) text = text.replace(likeCount, "");
+    return text
+      .replace(/[❤♥♡]\s*\d+(?:\.\d+)?\s*[万wW]?/g, "")
+      .replace(/\d+(?:\.\d+)?\s*[万wW]?$/g, "")
+      .replace(/^(作者|用户)[:：]/, "")
+      .trim();
+  }
+
+  function detectSourcePage() {
+    const text = cleanText(document.body.innerText || "");
+    if (/点赞/.test(text) && /收藏/.test(text)) return "个人主页-点赞列表";
+    if (/收藏/.test(text)) return "个人主页-收藏列表";
+    if (/笔记/.test(text)) return "个人主页-笔记列表";
+    if (/搜索小红书/.test(text) || /search_result/.test(location.href)) return "搜索列表";
+    return "列表页";
+  }
+
+  function isVideoCard(card) {
+    const text = cleanText(card.innerText || "");
+    return /视频|播放/.test(text) || Boolean(card.querySelector("svg[class*='play'], [class*='play'], [class*='video']"));
+  }
+
+  function normalizeNoteUrl(url) {
+    try {
+      const parsed = new URL(url, location.href);
+      if (!/xiaohongshu\.com$/.test(parsed.hostname) && !/\.xiaohongshu\.com$/.test(parsed.hostname)) return "";
+      parsed.search = "";
+      parsed.hash = "";
+      return parsed.href;
+    } catch {
+      return "";
+    }
   }
 
   function getTitle() {
@@ -326,6 +802,14 @@
 
   function cleanText(value) {
     return String(value || "").replace(/\s+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
+  }
+
+  function debounce(fn, delay) {
+    let timer = 0;
+    return (...args) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => fn(...args), delay);
+    };
   }
 
   function escapeHtml(value) {

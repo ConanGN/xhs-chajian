@@ -31,6 +31,36 @@ const DEFAULT_SETTINGS = {
     savedAt: "保存时间",
     status: "状态",
     tags: "标签"
+  },
+  listEnabledFields: {
+    title: true,
+    noteUrl: true,
+    coverAttachment: true,
+    coverUrl: true,
+    author: true,
+    authorUrl: true,
+    likeCount: true,
+    sourcePage: true,
+    collectType: true,
+    isVideo: true,
+    savedAt: true,
+    status: true,
+    tags: true
+  },
+  listFieldMap: {
+    title: "标题",
+    noteUrl: "笔记链接",
+    coverAttachment: "图片",
+    coverUrl: "图片URL",
+    author: "作者",
+    authorUrl: "作者主页",
+    likeCount: "点赞数",
+    sourcePage: "来源页面",
+    collectType: "采集类型",
+    isVideo: "是否视频",
+    savedAt: "保存时间",
+    status: "状态",
+    tags: "标签"
   }
 };
 
@@ -44,6 +74,45 @@ const FIELD_LABELS = {
   savedAt: "保存时间",
   status: "状态",
   tags: "标签"
+};
+
+const LIST_FIELD_LABELS = {
+  title: "标题",
+  noteUrl: "笔记链接",
+  coverAttachment: "封面图片附件",
+  coverUrl: "封面图片URL",
+  author: "作者",
+  authorUrl: "作者主页",
+  likeCount: "点赞数",
+  sourcePage: "来源页面",
+  collectType: "采集类型",
+  isVideo: "是否视频",
+  savedAt: "保存时间",
+  status: "状态",
+  tags: "标签"
+};
+
+const FEISHU_FIELD_TYPES = {
+  text: 1,
+  date: 5,
+  url: 15,
+  attachment: 17
+};
+
+const LIST_FIELD_CREATE_TYPES = {
+  title: FEISHU_FIELD_TYPES.text,
+  noteUrl: FEISHU_FIELD_TYPES.url,
+  coverAttachment: FEISHU_FIELD_TYPES.attachment,
+  coverUrl: FEISHU_FIELD_TYPES.text,
+  author: FEISHU_FIELD_TYPES.text,
+  authorUrl: FEISHU_FIELD_TYPES.url,
+  likeCount: FEISHU_FIELD_TYPES.text,
+  sourcePage: FEISHU_FIELD_TYPES.text,
+  collectType: FEISHU_FIELD_TYPES.text,
+  isVideo: FEISHU_FIELD_TYPES.text,
+  savedAt: FEISHU_FIELD_TYPES.date,
+  status: FEISHU_FIELD_TYPES.text,
+  tags: FEISHU_FIELD_TYPES.text
 };
 
 function parseBaseUrl(input) {
@@ -70,6 +139,14 @@ function mergeSettings(saved = {}) {
     fieldMap: {
       ...DEFAULT_SETTINGS.fieldMap,
       ...(saved.fieldMap || {})
+    },
+    listEnabledFields: {
+      ...DEFAULT_SETTINGS.listEnabledFields,
+      ...(saved.listEnabledFields || {})
+    },
+    listFieldMap: {
+      ...DEFAULT_SETTINGS.listFieldMap,
+      ...(saved.listFieldMap || {})
     }
   };
 }

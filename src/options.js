@@ -1,10 +1,12 @@
 const fieldRows = document.querySelector("#fieldRows");
+const listFieldRows = document.querySelector("#listFieldRows");
 const statusEl = document.querySelector("#status");
 
 init();
 
 async function init() {
-  renderFieldRows(DEFAULT_SETTINGS);
+  renderFieldRows(DEFAULT_SETTINGS, "detail");
+  renderFieldRows(DEFAULT_SETTINGS, "list");
   const saved = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
   fillForm(mergeSettings(saved));
 
@@ -21,17 +23,26 @@ function fillForm(settings) {
   document.querySelector("#saveImageAttachments").checked = Boolean(settings.saveImageAttachments);
   document.querySelector("#saveImageUrls").checked = Boolean(settings.saveImageUrls);
   document.querySelector("#fillTailEmptyRecordFirst").checked = Boolean(settings.fillTailEmptyRecordFirst);
-  renderFieldRows(settings);
+  renderFieldRows(settings, "detail");
+  renderFieldRows(settings, "list");
 }
 
-function renderFieldRows(settings) {
-  fieldRows.innerHTML = Object.keys(DEFAULT_SETTINGS.fieldMap).map((key) => `
+function renderFieldRows(settings, mode) {
+  const isList = mode === "list";
+  const map = isList ? settings.listFieldMap : settings.fieldMap;
+  const enabled = isList ? settings.listEnabledFields : settings.enabledFields;
+  const defaults = isList ? DEFAULT_SETTINGS.listFieldMap : DEFAULT_SETTINGS.fieldMap;
+  const labels = isList ? LIST_FIELD_LABELS : FIELD_LABELS;
+  const container = isList ? listFieldRows : fieldRows;
+  const prefix = isList ? "list-" : "";
+
+  container.innerHTML = Object.keys(defaults).map((key) => `
     <div class="field-row">
       <label class="enable">
-        <input type="checkbox" data-enabled="${key}" ${settings.enabledFields?.[key] ? "checked" : ""}>
-        ${FIELD_LABELS[key]}
+        <input type="checkbox" data-${prefix}enabled="${key}" ${enabled?.[key] ? "checked" : ""}>
+        ${labels[key]}
       </label>
-      <input data-field="${key}" value="${escapeAttr(settings.fieldMap?.[key] || DEFAULT_SETTINGS.fieldMap[key])}">
+      <input data-${prefix}field="${key}" value="${escapeAttr(map?.[key] || defaults[key])}">
     </div>
   `).join("");
 }
@@ -66,10 +77,17 @@ function collectSettings() {
   const parsed = parseBaseUrl(baseUrl);
   const enabledFields = {};
   const fieldMap = {};
+  const listEnabledFields = {};
+  const listFieldMap = {};
 
   for (const key of Object.keys(DEFAULT_SETTINGS.fieldMap)) {
     enabledFields[key] = document.querySelector(`[data-enabled="${key}"]`).checked;
     fieldMap[key] = document.querySelector(`[data-field="${key}"]`).value.trim();
+  }
+
+  for (const key of Object.keys(DEFAULT_SETTINGS.listFieldMap)) {
+    listEnabledFields[key] = document.querySelector(`[data-list-enabled="${key}"]`).checked;
+    listFieldMap[key] = document.querySelector(`[data-list-field="${key}"]`).value.trim();
   }
 
   return {
@@ -85,7 +103,9 @@ function collectSettings() {
     saveImageUrls: document.querySelector("#saveImageUrls").checked,
     fillTailEmptyRecordFirst: document.querySelector("#fillTailEmptyRecordFirst").checked,
     enabledFields,
-    fieldMap
+    fieldMap,
+    listEnabledFields,
+    listFieldMap
   };
 }
 
