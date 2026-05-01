@@ -33,6 +33,7 @@
       <div class="xhs-feishu-body"></div>
       <div class="xhs-feishu-actions">
         <button class="xhs-feishu-secondary" type="button" data-action="refresh">重新采集</button>
+        <button class="xhs-feishu-secondary xhs-feishu-clear-preview" type="button" data-action="clear-preview" hidden>清空列表</button>
         <button class="xhs-feishu-primary" type="button" data-action="save">保存到飞书</button>
       </div>
     </aside>
@@ -53,6 +54,7 @@
   const listCount = root.querySelector(".xhs-feishu-list-count");
   const refreshButton = root.querySelector("[data-action='refresh']");
   const saveButton = root.querySelector("[data-action='save']");
+  const clearPreviewButton = root.querySelector("[data-action='clear-preview']");
 
   setupDetailFab();
   setupDetailPanel();
@@ -122,6 +124,7 @@
       }
       saveDetail();
     });
+    clearPreviewButton.addEventListener("click", clearListPreview);
 
     body.addEventListener("change", (event) => {
       const target = event.target;
@@ -209,6 +212,7 @@
     panel.classList.remove("is-list-mode");
     refreshButton.textContent = "重新采集";
     saveButton.textContent = "保存到飞书";
+    clearPreviewButton.hidden = true;
     status.textContent = message;
     const imagesHtml = state.data.images.length
       ? state.data.images.map((image, index) => `
@@ -400,6 +404,7 @@
     });
     refreshButton.textContent = "重新抓取";
     saveButton.textContent = "上传到飞书";
+    clearPreviewButton.hidden = false;
     status.textContent = `已抓取 ${items.length} 篇，请确认后上传。`;
     body.innerHTML = renderListPreview(items);
     openPanel();
@@ -465,6 +470,18 @@
     }
   }
 
+  function clearListPreview() {
+    state.listPreviewItems = [];
+    clearSelectedCards();
+    status.textContent = "列表已清空，请重新选择笔记。";
+    body.innerHTML = `
+      <section class="xhs-feishu-section">
+        <p class="xhs-feishu-empty">列表已清空，请重新选择笔记。</p>
+      </section>
+    `;
+    listBar.setAttribute("aria-hidden", "true");
+  }
+
   function syncListPreviewSelectionFromDom() {
     body.querySelectorAll('[data-group="listItem"]').forEach((input) => {
       const index = Number(input.dataset.index);
@@ -480,6 +497,9 @@
     const textLines = getCardTextLines(card);
     const likeCount = extractLikeCount(card);
     let author = cleanAuthorName(extractAuthor(card, authorLink, textLines, likeCount, listKind), likeCount);
+    if (listKind.startsWith("profile")) {
+      author = getProfileOwnerName() || author;
+    }
     let title = extractCardTitle(card, author, likeCount, textLines, listKind);
     const fixed = fixSwappedTitleAuthor(title, author, textLines, likeCount);
     title = fixed.title;
@@ -561,7 +581,7 @@
       if (text) return text;
     }
 
-    const cleaned = lines.map((line) => cleanAuthorName(line, likeCount)).filter(Boolean);
+    const cleaned = lines.map((line) => cleanAuthorName(line, likeCount)).filter((line) => line && !isMetaLine(line));
     const likeIndex = likeCount ? cleaned.findIndex((line) => line === likeCount) : -1;
     if (likeIndex > 0) {
       const beforeLike = cleaned.slice(0, likeIndex).reverse().find((line) => isAuthorLine(line) && !looksLikeTitle(line));
@@ -575,6 +595,7 @@
 
     const candidates = Array.from(card.querySelectorAll("[class*='author'], [class*='name'], a[href*='/user/profile/']"))
       .map((node) => cleanAuthorName(cleanText(node.innerText || node.textContent || "")))
+      .filter((text) => !isMetaLine(text))
       .filter((text) => text.length >= 1 && text.length <= 24)
       .filter(isAuthorLine);
     return candidates[0] || "";
@@ -596,6 +617,7 @@
 
   function isTitleLine(text, author, likeCount) {
     if (!text || text.length < 2 || text.length > 90) return false;
+    if (isMetaLine(text)) return false;
     if (author && text === author) return false;
     if (likeCount && text === likeCount) return false;
     if (/^\d+(?:\.\d+)?\s*[万wW]?$/.test(text)) return false;
@@ -638,10 +660,24 @@
 
   function isAuthorLine(text) {
     if (!text || text.length > 24) return false;
+    if (isMetaLine(text)) return false;
     if (/^\d/.test(text)) return false;
     if (/赞|点赞|收藏|评论|分享/.test(text)) return false;
     if (/\d+(?:\.\d+)?\s*[万wW]?$/.test(text)) return false;
     return true;
+  }
+
+  function isMetaLine(text) {
+    return /^(置顶|已置顶|赞|点赞|收藏|评论|分享|笔记|关注|视频|图文)$/.test(cleanText(text));
+  }
+
+  function getProfileOwnerName() {
+    const candidates = Array.from(document.querySelectorAll("h1, [class*='user-name'], [class*='name'], [class*='nickname']"))
+      .map((node) => cleanText(node.innerText || node.textContent || ""))
+      .filter((text) => text.length >= 1 && text.length <= 24)
+      .filter((text) => !isMetaLine(text))
+      .filter((text) => !/小红书号|关注|粉丝|获赞|收藏|简介|IP属地/.test(text));
+    return candidates[0] || "";
   }
 
   function cleanAuthorName(value, likeCount = "") {
