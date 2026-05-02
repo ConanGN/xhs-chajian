@@ -50,8 +50,8 @@ const DEFAULT_SETTINGS = {
   listFieldMap: {
     title: "标题",
     noteUrl: "笔记链接",
-    coverAttachment: "图片",
-    coverUrl: "图片URL",
+    coverAttachment: "缩略封面",
+    coverUrl: "缩略封面URL",
     author: "作者",
     authorUrl: "作者主页",
     likeCount: "点赞数",
@@ -79,8 +79,8 @@ const FIELD_LABELS = {
 const LIST_FIELD_LABELS = {
   title: "标题",
   noteUrl: "笔记链接",
-  coverAttachment: "封面图片附件",
-  coverUrl: "封面图片URL",
+  coverAttachment: "缩略封面附件",
+  coverUrl: "缩略封面URL",
   author: "作者",
   authorUrl: "作者主页",
   likeCount: "点赞数",

@@ -417,7 +417,7 @@
           <input type="checkbox" data-group="listItem" data-index="${index}" ${item.selected ? "checked" : ""}>
           <span class="xhs-feishu-preview-check" aria-hidden="true"></span>
         </span>
-        <img src="${escapeAttr(item.coverUrl || "")}" alt="封面">
+        <img src="${escapeAttr(item.coverUrl || "")}" alt="缩略封面">
         <span class="xhs-feishu-list-preview-main">
           <b>${escapeHtml(item.title || "未识别标题")}</b>
           <em>${escapeHtml(item.noteUrl || "")}</em>
@@ -433,7 +433,7 @@
         <h3>列表页批量采集</h3>
         <div class="xhs-feishu-list-preview-head">
           <span>选择</span>
-          <span>封面</span>
+          <span>缩略封面</span>
           <span>标题 / 链接</span>
           <span>作者</span>
           <span>点赞数</span>
@@ -459,7 +459,7 @@
       const failures = response.result?.uploadFailures || [];
       const skipped = response.result?.skippedFields || [];
       const parts = [`已上传 ${response.result?.savedCount || items.length} 篇。`];
-      if (failures.length) parts.push(`${failures.length} 张封面附件上传失败，已保留 URL。`);
+      if (failures.length) parts.push(`${failures.length} 张缩略封面附件上传失败，已保留 URL。`);
       if (skipped.length) parts.push(`跳过字段：${skipped.join("、")}。`);
       clearSelectedCards();
       status.textContent = parts.join(" ");
