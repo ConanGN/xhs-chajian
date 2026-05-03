@@ -35,8 +35,13 @@ async function saveDetailToFeishu(payload) {
   validateSettings(settings);
 
   const token = await getTenantAccessToken(settings);
-  const baseFields = await listFields(token, settings);
-  const availableFieldNames = getFieldNameSet(baseFields);
+  const availableFieldNames = await ensureMappedFields(
+    token,
+    settings,
+    settings.enabledFields,
+    settings.fieldMap,
+    DETAIL_FIELD_CREATE_TYPES
+  );
   const uploadFailures = [];
   const attachmentTokens = [];
 
@@ -77,9 +82,13 @@ async function saveListToFeishu(payload) {
   if (!items.length) throw new Error("请先选择要保存的笔记。");
 
   const token = await getTenantAccessToken(settings);
-  await ensureListFields(token, settings);
-  const baseFields = await listFields(token, settings);
-  const availableFieldNames = getFieldNameSet(baseFields);
+  const availableFieldNames = await ensureMappedFields(
+    token,
+    settings,
+    settings.listEnabledFields,
+    settings.listFieldMap,
+    LIST_FIELD_CREATE_TYPES
+  );
 
   const results = [];
   const uploadFailures = [];
@@ -196,15 +205,27 @@ async function createField(token, settings, fieldName, fieldType) {
   );
 }
 
-async function ensureListFields(token, settings) {
+async function ensureMappedFields(token, settings, enabledFields, fieldMap, createTypes) {
   const fields = await listFields(token, settings);
   const existing = getFieldNameSet(fields);
-  const missing = Object.entries(settings.listEnabledFields)
-    .filter(([key, enabled]) => enabled && settings.listFieldMap[key] && !existing.has(settings.listFieldMap[key]));
+  const missing = Object.entries(enabledFields)
+    .filter(([key, enabled]) => enabled && fieldMap[key] && !existing.has(fieldMap[key]));
+  const created = new Set();
 
   for (const [key] of missing) {
-    await createField(token, settings, settings.listFieldMap[key], LIST_FIELD_CREATE_TYPES[key] || FEISHU_FIELD_TYPES.text);
+    const fieldName = fieldMap[key];
+    if (created.has(fieldName)) continue;
+    try {
+      await createField(token, settings, fieldName, createTypes[key] || FEISHU_FIELD_TYPES.text);
+      created.add(fieldName);
+    } catch (error) {
+      throw new Error(`自动创建字段失败：${fieldName}。${error.message || String(error)}`);
+    }
   }
+
+  if (!missing.length) return existing;
+
+  return getFieldNameSet(await listFields(token, settings));
 }
 
 async function createRecord(token, settings, fields) {
@@ -289,15 +310,21 @@ function buildDetailRecord(payload, settings, attachmentTokens, availableFieldNa
   const map = settings.fieldMap;
   const selectedImages = (payload.images || []).filter((image) => image.selected);
   const selectedComments = (payload.comments || []).filter((comment) => comment.selected);
+  const contentValue = payload.keepHashtags === true
+    ? payload.content?.value || ""
+    : stripContentHashtags(payload.content?.value || "");
 
   if (canWrite("title") && payload.title?.selected) fields[map.title] = payload.title.value || "";
-  if (canWrite("content") && payload.content?.selected) fields[map.content] = payload.content.value || "";
+  if (canWrite("content") && payload.content?.selected) fields[map.content] = contentValue;
   if (canWrite("noteUrl") && payload.noteUrl?.selected) {
     fields[map.noteUrl] = {
       text: payload.title?.value || "小红书笔记",
       link: payload.noteUrl.value || ""
     };
   }
+  if (canWrite("publishTime") && payload.publishTime?.selected) fields[map.publishTime] = payload.publishTime.value || "";
+  if (canWrite("likeCount") && payload.likeCount?.selected) fields[map.likeCount] = payload.likeCount.value || "";
+  if (canWrite("commentCount") && payload.commentCount?.selected) fields[map.commentCount] = payload.commentCount.value || "";
   if (canWrite("imageUrls") && settings.saveImageUrls && selectedImages.length) {
     fields[map.imageUrls] = selectedImages.map((image, index) => `${index + 1}. ${image.url}`).join("\n");
   }
@@ -322,6 +349,15 @@ function buildDetailRecord(payload, settings, attachmentTokens, availableFieldNa
   function canWrite(key) {
     return Boolean(enabled[key] && map[key] && availableFieldNames.has(map[key]));
   }
+}
+
+function stripContentHashtags(value) {
+  return String(value || "")
+    .replace(/#[^\s#]+/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function buildListRecord(item, settings, attachmentTokens, availableFieldNames) {

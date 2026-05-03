@@ -21,6 +21,12 @@
       "run_at": "document_idle"
     }
   ],
+  "web_accessible_resources": [
+    {
+      "resources": ["src/page-state-bridge.js"],
+      "matches": ["https://www.xiaohongshu.com/*"]
+    }
+  ],
   "options_page": "src/options.html",
   "action": {
     "default_title": "小红书采集到飞书",

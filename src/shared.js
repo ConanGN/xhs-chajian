@@ -14,6 +14,9 @@ const DEFAULT_SETTINGS = {
     title: true,
     content: true,
     noteUrl: true,
+    publishTime: true,
+    likeCount: true,
+    commentCount: true,
     imageAttachments: true,
     imageUrls: true,
     comments: true,
@@ -25,6 +28,9 @@ const DEFAULT_SETTINGS = {
     title: "标题",
     content: "文案",
     noteUrl: "笔记链接",
+    publishTime: "笔记发布时间",
+    likeCount: "笔记点赞数量",
+    commentCount: "笔记评论数量",
     imageAttachments: "图片",
     imageUrls: "图片URL",
     comments: "评论",
@@ -68,6 +74,9 @@ const FIELD_LABELS = {
   title: "标题",
   content: "文案",
   noteUrl: "笔记链接",
+  publishTime: "笔记发布时间",
+  likeCount: "笔记点赞数量",
+  commentCount: "笔记评论数量",
   imageAttachments: "图片附件",
   imageUrls: "图片URL",
   comments: "评论",
@@ -97,6 +106,21 @@ const FEISHU_FIELD_TYPES = {
   date: 5,
   url: 15,
   attachment: 17
+};
+
+const DETAIL_FIELD_CREATE_TYPES = {
+  title: FEISHU_FIELD_TYPES.text,
+  content: FEISHU_FIELD_TYPES.text,
+  noteUrl: FEISHU_FIELD_TYPES.url,
+  publishTime: FEISHU_FIELD_TYPES.text,
+  likeCount: FEISHU_FIELD_TYPES.text,
+  commentCount: FEISHU_FIELD_TYPES.text,
+  imageAttachments: FEISHU_FIELD_TYPES.attachment,
+  imageUrls: FEISHU_FIELD_TYPES.text,
+  comments: FEISHU_FIELD_TYPES.text,
+  savedAt: FEISHU_FIELD_TYPES.date,
+  status: FEISHU_FIELD_TYPES.text,
+  tags: FEISHU_FIELD_TYPES.text
 };
 
 const LIST_FIELD_CREATE_TYPES = {
