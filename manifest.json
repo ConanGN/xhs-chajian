@@ -16,7 +16,15 @@
   "content_scripts": [
     {
       "matches": ["https://www.xiaohongshu.com/*"],
-      "js": ["src/content.js"],
+      "js": [
+        "src/detail-capture.js",
+        "src/detail-modal-capture.js",
+        "src/detail-page-capture.js",
+        "src/detail-current-capture.js",
+        "src/list-card-capture.js",
+        "src/list-deep-flow.js",
+        "src/content.js"
+      ],
       "css": ["src/content.css"],
       "run_at": "document_idle"
     }
