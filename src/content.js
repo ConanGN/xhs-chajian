@@ -1468,7 +1468,7 @@
     images.addMany(swiperImages);
 
     if (images.size < expectedCount && hasSwiperSlides(root) && expectedCount > swiperImages.length) {
-      const pagedImages = await collectSwiperImagesByPaging(context, expectedCount, swiperImages);
+      const pagedImages = await safeCollectImages(() => collectSwiperImagesByPaging(context, expectedCount, swiperImages));
       images.addMany(pagedImages);
     }
 
@@ -1476,14 +1476,24 @@
     images.addMany(domImages);
 
     if (images.size < expectedCount) {
-      const carouselImages = await collectCarouselImages(context, images.toArray());
+      const carouselImages = await safeCollectImages(() => collectCarouselImages(context, images.toArray()));
       images.addMany(carouselImages);
     }
 
-    const stateImages = getStateImagesForNote(context);
+    const stateImages = await safeCollectImages(() => getStateImagesForNote(context));
     images.addMany(stateImages);
 
     return images.toArray(Math.max(expectedCount, 30));
+  }
+
+  async function safeCollectImages(collector) {
+    try {
+      const images = await collector();
+      return Array.isArray(images) ? images : [];
+    } catch (error) {
+      console.warn("[xhs-feishu] image collector failed", error);
+      return [];
+    }
   }
 
   function createImageCollector() {
@@ -1629,6 +1639,7 @@
 
   async function collectSwiperImagesByPaging(context, expectedCount, initialImages = []) {
     const root = context.mediaRoot || context.root || document;
+    const searchRoot = context.detailShell || context.root || root;
     const urls = [];
     const seen = new Set();
     const pushUrl = (url) => {
@@ -1637,27 +1648,29 @@
       urls.push(url);
     };
     const indicators = findCarouselIndicators(root);
+    const shellIndicators = findCarouselIndicators(searchRoot);
+    const usableIndicators = shellIndicators.length > indicators.length ? shellIndicators : indicators;
     const originalIndex = getCurrentCarouselIndex(root);
-    const maxSteps = Math.min(expectedCount || indicators.length || 0, 30);
+    const maxSteps = Math.min(expectedCount || usableIndicators.length || 0, 30);
 
-    if (indicators.length >= maxSteps && maxSteps > 1) {
+    if (usableIndicators.length >= maxSteps && maxSteps > 1) {
       for (let index = 0; index < maxSteps; index += 1) {
-        await activateCarouselIndex(root, index, context.root || root, indicators);
+        await activateCarouselIndex(root, index, searchRoot, usableIndicators);
         const url = getActiveSlideImageUrl(root);
         pushUrl(url);
       }
-      restoreCarouselIndex(root, indicators, originalIndex);
+      restoreCarouselIndex(root, usableIndicators, originalIndex);
       return urls.slice(0, 30);
     }
 
-    const nextButton = findCarouselNextButton(root, context.root || root);
+    const nextButton = findCarouselNextButton(root, searchRoot);
     if (!nextButton || maxSteps <= 1) return initialImages;
 
     for (let step = 0; step < maxSteps; step += 1) {
       const url = getActiveSlideImageUrl(root);
       pushUrl(url);
       const before = url || getCurrentMediaKey(root);
-      nextButton.click();
+      dispatchRealClick(nextButton);
       await waitForActiveSlideImage(root, before, 1200);
     }
 
@@ -1758,8 +1771,9 @@
 
   async function collectCarouselImages(context, initialImages = []) {
     const root = context.mediaRoot || context.root || document;
-    const expectedCount = getCarouselImageCount(root);
-    const nextButton = findCarouselNextButton(root, context.root || root);
+    const searchRoot = context.detailShell || context.root || root;
+    const expectedCount = Math.max(getCarouselImageCount(root), getCarouselImageCount(searchRoot));
+    const nextButton = findCarouselNextButton(root, searchRoot);
     if (expectedCount <= 1) return initialImages;
     if (!nextButton) return collectCarouselImagesByIndicators(context, initialImages, expectedCount);
 
@@ -1768,7 +1782,7 @@
     let previousKey = getCurrentMediaKey(root);
 
     for (let step = 1; step < maxSteps; step += 1) {
-      nextButton.click();
+      dispatchRealClick(nextButton);
       await waitForMediaChange(root, previousKey, 900);
       const current = getImageList(root);
       current.forEach((url) => urls.add(url));
@@ -1783,15 +1797,18 @@
 
   async function collectCarouselImagesByIndicators(context, initialImages = [], expectedCount = 1) {
     const root = context.mediaRoot || context.root || document;
+    const searchRoot = context.detailShell || context.root || root;
     const indicators = findCarouselIndicators(root);
-    if (indicators.length <= 1) return initialImages;
+    const shellIndicators = findCarouselIndicators(searchRoot);
+    const usableIndicators = shellIndicators.length > indicators.length ? shellIndicators : indicators;
+    if (usableIndicators.length <= 1) return initialImages;
 
     const urls = new Set(initialImages);
-    const maxSteps = Math.min(indicators.length, expectedCount, 30);
+    const maxSteps = Math.min(usableIndicators.length, expectedCount, 30);
 
     for (let index = 0; index < maxSteps; index += 1) {
       const previousKey = getCurrentMediaKey(root);
-      indicators[index].click();
+      dispatchRealClick(usableIndicators[index]);
       await waitForMediaChange(root, previousKey, index === 0 ? 300 : 900);
       getImageList(root).forEach((url) => urls.add(url));
       if (urls.size >= expectedCount) break;
@@ -1992,7 +2009,7 @@
   }
 
   function getStateImagesForNote(context) {
-    const noteId = extractNoteId(context.noteUrl || location.href);
+    const noteId = DetailCapture.extractNoteId(context.noteUrl || location.href);
     if (!noteId) return [];
     const urls = new Set();
     const scripts = Array.from(document.scripts)
