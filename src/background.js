@@ -370,9 +370,12 @@ function buildListRecord(item, settings, attachmentTokens, availableFieldNames) 
   if (canWrite("coverUrl") && settings.saveImageUrls && item.coverUrl) fields[map.coverUrl] = item.coverUrl;
   if (canWrite("author")) fields[map.author] = item.author || "";
   if (canWrite("authorUrl")) fields[map.authorUrl] = { text: item.author || "作者主页", link: item.authorUrl || "" };
+  if (canWrite("content")) fields[map.content] = item.content || "";
+  if (canWrite("publishTime")) fields[map.publishTime] = item.publishTime || "";
   if (canWrite("likeCount")) fields[map.likeCount] = item.likeCount || "";
+  if (canWrite("commentCount")) fields[map.commentCount] = item.commentCount || "";
   if (canWrite("sourcePage")) fields[map.sourcePage] = item.sourcePage || "";
-  if (canWrite("collectType")) fields[map.collectType] = "列表页浅采集";
+  if (canWrite("collectType")) fields[map.collectType] = item.deepStatus === "done" ? "列表页深度补全" : "列表页浅采集";
   if (canWrite("isVideo")) fields[map.isVideo] = item.isVideo ? "是" : "否";
   if (canWrite("savedAt")) fields[map.savedAt] = Date.now();
   if (canWrite("status") && settings.defaultStatus) fields[map.status] = settings.defaultStatus;

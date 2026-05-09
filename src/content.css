@@ -425,10 +425,10 @@
 .xhs-feishu-list-preview-head,
 .xhs-feishu-list-preview-row {
   display: grid;
-  grid-template-columns: 44px 76px minmax(240px, 1fr) 100px 72px 48px;
+  grid-template-columns: 44px 76px minmax(220px, 1fr) 96px 72px 72px minmax(180px, 0.75fr) 92px;
   gap: 8px;
   align-items: center;
-  min-width: 620px;
+  min-width: 980px;
 }
 
 .xhs-feishu-list-preview-head {
@@ -529,4 +529,44 @@
   font-size: 12px;
   font-style: normal;
   white-space: nowrap;
+}
+
+.xhs-feishu-list-content {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #344054;
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.xhs-feishu-list-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f2f4f7;
+  color: #344054;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.xhs-feishu-list-status.is-opening,
+.xhs-feishu-list-status.is-capturing,
+.xhs-feishu-list-status.is-closing {
+  background: #e8f2ff;
+  color: #175cd3;
+}
+
+.xhs-feishu-list-status.is-done {
+  background: #e7f8ef;
+  color: #067647;
+}
+
+.xhs-feishu-list-status.is-failed {
+  background: #fff1f3;
+  color: #c01048;
 }

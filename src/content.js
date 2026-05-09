@@ -12,7 +12,9 @@
     selectedCards: new Map(),
     cardObserver: null,
     panelMode: "detail",
-    listPreviewItems: []
+    listPreviewItems: [],
+    deepCollecting: false,
+    deepAbort: false
   };
   const DETAIL_TEXT_FIELD_KEYS = new Set(["title", "content", "noteUrl", "publishTime", "likeCount", "commentCount"]);
 
@@ -35,6 +37,7 @@
       <div class="xhs-feishu-actions">
         <button class="xhs-feishu-secondary" type="button" data-action="refresh">重新采集</button>
         <button class="xhs-feishu-secondary xhs-feishu-clear-preview" type="button" data-action="clear-preview" hidden>清空列表</button>
+        <button class="xhs-feishu-secondary xhs-feishu-deep-preview" type="button" data-action="deep-preview" hidden>深度补全</button>
         <button class="xhs-feishu-primary" type="button" data-action="save">保存到飞书</button>
       </div>
     </aside>
@@ -56,6 +59,7 @@
   const refreshButton = root.querySelector("[data-action='refresh']");
   const saveButton = root.querySelector("[data-action='save']");
   const clearPreviewButton = root.querySelector("[data-action='clear-preview']");
+  const deepPreviewButton = root.querySelector("[data-action='deep-preview']");
   const DetailCapture = window.XhsFeishuDetailCurrentCapture;
 
   function setupDetailFab() {
@@ -130,6 +134,14 @@
       saveDetail();
     });
     clearPreviewButton.addEventListener("click", clearListPreview);
+    deepPreviewButton.addEventListener("click", () => {
+      if (state.deepCollecting) {
+        state.deepAbort = true;
+        status.textContent = "正在停止深度补全...";
+        return;
+      }
+      deepCollectListPreview();
+    });
 
     body.addEventListener("change", (event) => {
       const target = event.target;
@@ -232,6 +244,7 @@
     refreshButton.textContent = "重新采集";
     saveButton.textContent = "保存到飞书";
     clearPreviewButton.hidden = true;
+    deepPreviewButton.hidden = true;
     status.textContent = message;
     const imagesHtml = state.data.images.length
       ? state.data.images.map((image, index) => `
@@ -278,6 +291,7 @@
     refreshButton.textContent = "重新采集";
     saveButton.textContent = "保存到飞书";
     clearPreviewButton.hidden = true;
+    deepPreviewButton.hidden = true;
     status.textContent = error?.message || String(error) || "采集失败。";
     body.innerHTML = `
       <section class="xhs-feishu-section">
@@ -438,6 +452,8 @@
     refreshButton.textContent = "重新抓取";
     saveButton.textContent = "上传到飞书";
     clearPreviewButton.hidden = false;
+    deepPreviewButton.hidden = false;
+    deepPreviewButton.textContent = "深度补全";
     status.textContent = `已抓取 ${items.length} 篇，请确认后上传。`;
     body.innerHTML = renderListPreview(items);
     openPanel();
@@ -457,7 +473,9 @@
         </span>
         <span>${escapeHtml(item.author || "未识别")}</span>
         <span>${escapeHtml(item.likeCount || "")}</span>
-        <span>${item.isVideo ? "是" : "否"}</span>
+        <span>${escapeHtml(item.commentCount || "")}</span>
+        <span class="xhs-feishu-list-content">${escapeHtml(item.content || "")}</span>
+        <span class="xhs-feishu-list-status ${getListStatusClass(item)}">${escapeHtml(getListStatusText(item))}</span>
       </label>
     `).join("");
 
@@ -470,11 +488,98 @@
           <span>标题 / 链接</span>
           <span>作者</span>
           <span>点赞数</span>
-          <span>视频</span>
+          <span>评论数</span>
+          <span>文案</span>
+          <span>状态</span>
         </div>
         <div class="xhs-feishu-list-preview">${rows}</div>
       </section>
     `;
+  }
+
+  async function deepCollectListPreview() {
+    syncListPreviewSelectionFromDom();
+    const items = state.listPreviewItems.filter((item) => item.selected);
+    if (!items.length || state.deepCollecting) return;
+    state.deepCollecting = true;
+    state.deepAbort = false;
+    deepPreviewButton.textContent = "停止补全";
+    saveButton.disabled = true;
+    refreshButton.disabled = true;
+
+    const settings = await chrome.storage.local.get(["commentLimit"]);
+    items.forEach((item) => updateListPreviewItem(item.noteUrl, { deepStatus: "pending", deepError: "" }, false));
+    body.innerHTML = renderListPreview(state.listPreviewItems);
+
+    try {
+      await window.XhsFeishuListDeepFlow.captureSelected({
+        items,
+        commentLimit: Number(settings.commentLimit || 5),
+        imageLimit: 1,
+        shouldStop: () => state.deepAbort,
+        onProgress: ({ index, total, item, stage, result, error }) => {
+          const patch = getDeepProgressPatch(stage, result, error);
+          updateListPreviewItem(item.noteUrl, patch, false);
+          status.textContent = getDeepProgressText(index, total, item, stage, error);
+          body.innerHTML = renderListPreview(state.listPreviewItems);
+        }
+      });
+      status.textContent = state.deepAbort ? "已停止深度补全。" : "深度补全完成。";
+    } catch (error) {
+      status.textContent = error.message || String(error);
+    } finally {
+      state.deepCollecting = false;
+      state.deepAbort = false;
+      deepPreviewButton.textContent = "深度补全";
+      saveButton.disabled = false;
+      refreshButton.disabled = false;
+      body.innerHTML = renderListPreview(state.listPreviewItems);
+    }
+  }
+
+  function updateListPreviewItem(noteUrl, patch, render = true) {
+    const index = state.listPreviewItems.findIndex((item) => item.noteUrl === noteUrl);
+    if (index < 0) return;
+    state.listPreviewItems[index] = {
+      ...state.listPreviewItems[index],
+      ...patch,
+      selected: state.listPreviewItems[index].selected
+    };
+    if (render) body.innerHTML = renderListPreview(state.listPreviewItems);
+  }
+
+  function getDeepProgressPatch(stage, result, error) {
+    if (stage === "opening") return { deepStatus: "opening", deepError: "" };
+    if (stage === "capturing") return { deepStatus: "capturing", deepError: "" };
+    if (stage === "closing") return { deepStatus: "closing" };
+    if (stage === "done") return { ...result, deepStatus: "done", deepError: "" };
+    if (stage === "failed") return { ...(result || {}), deepStatus: "failed", deepError: error?.message || String(error) || "补全失败" };
+    return {};
+  }
+
+  function getDeepProgressText(index, total, item, stage, error) {
+    const title = item.title || item.noteUrl || "未识别标题";
+    const prefix = `深度补全 ${index + 1}/${total}：${title}`;
+    if (stage === "opening") return `${prefix}，正在打开详情...`;
+    if (stage === "capturing") return `${prefix}，正在获取第一张图片、文案、点赞数和评论数...`;
+    if (stage === "closing") return `${prefix}，正在关闭详情...`;
+    if (stage === "done") return `${prefix}，已补全。`;
+    if (stage === "failed") return `${prefix}，失败：${error?.message || String(error) || "未知错误"}`;
+    return prefix;
+  }
+
+  function getListStatusText(item) {
+    if (item.deepStatus === "pending") return "等待补全";
+    if (item.deepStatus === "opening") return "打开中";
+    if (item.deepStatus === "capturing") return "采集中";
+    if (item.deepStatus === "closing") return "关闭中";
+    if (item.deepStatus === "done") return "已补全";
+    if (item.deepStatus === "failed") return item.deepError || "失败";
+    return item.isVideo ? "视频" : "浅采集";
+  }
+
+  function getListStatusClass(item) {
+    return item.deepStatus ? `is-${item.deepStatus}` : "";
   }
 
   async function uploadListPreview() {
@@ -505,6 +610,8 @@
 
   function clearListPreview() {
     state.listPreviewItems = [];
+    state.deepAbort = true;
+    state.deepCollecting = false;
     clearSelectedCards();
     status.textContent = "列表已清空，请重新选择笔记。";
     body.innerHTML = `
@@ -513,6 +620,7 @@
       </section>
     `;
     listBar.setAttribute("aria-hidden", "true");
+    deepPreviewButton.hidden = true;
   }
 
   function syncListPreviewSelectionFromDom() {

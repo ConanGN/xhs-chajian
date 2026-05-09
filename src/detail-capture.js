@@ -52,11 +52,15 @@
 
     async function captureFromContext(context, options = {}) {
       const commentLimit = Number(options.commentLimit || 5);
+      const imageLimit = Number(options.imageLimit || 0);
       const noteUrl = options.expectedNoteUrl || context.noteUrl || normalizeNoteUrl(location.href);
       const noteId = extractNoteId(noteUrl);
       const noteState = await getNoteStateViaBridge(noteId);
       context.noteState = noteState;
       const contentRoot = context.contentRoot || context.root;
+      const images = (await getImages(context))
+        .slice(0, imageLimit > 0 ? imageLimit : undefined)
+        .map((url) => ({ url, selected: true }));
       return {
         sourceType: context.isVideo ? `${context.type}:video` : context.type,
         isVideo: context.isVideo,
@@ -68,7 +72,7 @@
         publishTime: { value: noteState.publishTime || getPublishTime(context), selected: true },
         likeCount: { value: noteState.likeCount || getDetailLikeCount(context), selected: true },
         commentCount: { value: noteState.commentCount || getDetailCommentCount(context), selected: true },
-        images: (await getImages(context)).map((url) => ({ url, selected: true })),
+        images,
         comments: getComments(context.commentRoot || context.root, commentLimit).map((item) => ({ ...item, selected: true }))
       };
     }
