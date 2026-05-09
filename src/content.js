@@ -1450,25 +1450,75 @@
     const isContext = Boolean(contextOrRoot?.root || contextOrRoot?.mediaRoot);
     const context = isContext ? contextOrRoot : { root: contextOrRoot, mediaRoot: contextOrRoot, isVideo: false };
     const root = context.mediaRoot || context.root || document;
-    if (context.isVideo) return getVideoCover(context);
     const noteId = DetailCapture.extractNoteId(context.noteUrl || location.href);
     const stateBridgeImages = context.noteState?.images || (await getNoteStateViaBridge(noteId)).images || [];
-    if (stateBridgeImages.length) return stateBridgeImages;
+    const videoCoverImages = context.isVideo ? getVideoCover(context) : [];
+    const expectedCount = Math.max(
+      getCarouselImageCount(root),
+      getCarouselImageCount(context.detailShell || context.root || root),
+      stateBridgeImages.length,
+      videoCoverImages.length,
+      1
+    );
+    const images = createImageCollector();
+    images.addMany(videoCoverImages);
+    images.addMany(stateBridgeImages);
+
     const swiperImages = getSwiperImages(root);
-    const expectedCount = getCarouselImageCount(root);
-    if (hasSwiperSlides(root) && expectedCount > swiperImages.length) {
+    images.addMany(swiperImages);
+
+    if (images.size < expectedCount && hasSwiperSlides(root) && expectedCount > swiperImages.length) {
       const pagedImages = await collectSwiperImagesByPaging(context, expectedCount, swiperImages);
-      if (pagedImages.length > swiperImages.length) return pagedImages;
+      images.addMany(pagedImages);
     }
-    if (hasSwiperSlides(root)) return swiperImages;
-    if (swiperImages.length > 1) return swiperImages;
+
     const domImages = getImageList(root);
-    if (domImages.length > 1) return domImages;
-    const carouselImages = await collectCarouselImages(context, domImages);
-    if (carouselImages.length > domImages.length) return carouselImages;
+    images.addMany(domImages);
+
+    if (images.size < expectedCount) {
+      const carouselImages = await collectCarouselImages(context, images.toArray());
+      images.addMany(carouselImages);
+    }
+
     const stateImages = getStateImagesForNote(context);
-    if (stateImages.length > Math.max(domImages.length, swiperImages.length)) return stateImages;
-    return swiperImages.length ? swiperImages : domImages;
+    images.addMany(stateImages);
+
+    return images.toArray(Math.max(expectedCount, 30));
+  }
+
+  function createImageCollector() {
+    const byKey = new Map();
+    let order = 0;
+    return {
+      get size() {
+        return byKey.size;
+      },
+      add(url) {
+        const normalized = normalizeImageUrl(url);
+        if (!normalized) return;
+        const key = getImageKey(normalized);
+        const score = imageUrlScore(normalized);
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, { url: normalized, score, order });
+          order += 1;
+          return;
+        }
+        if (score > existing.score) {
+          existing.url = normalized;
+          existing.score = score;
+        }
+      },
+      addMany(urls = []) {
+        urls.forEach((url) => this.add(url));
+      },
+      toArray(limit = 30) {
+        return Array.from(byKey.values())
+          .sort((a, b) => a.order - b.order)
+          .map((item) => item.url)
+          .slice(0, limit);
+      }
+    };
   }
 
   function hasSwiperSlides(root = document) {
@@ -1502,7 +1552,7 @@
     return Array.from(byIndex.values())
       .sort((a, b) => a.index - b.index)
       .map((item) => item.url)
-      .slice(0, 18);
+      .slice(0, 30);
   }
 
   function getSlideIndex(slide) {
@@ -1522,7 +1572,7 @@
       const best = Array.from(slide.querySelectorAll(selector))
         .filter(isOutsideCollector)
         .filter((img) => !isAvatarOrIcon(img, img.getBoundingClientRect()))
-        .map((img) => normalizeImageUrl(img.currentSrc || img.src || ""))
+        .map(getImageUrlFromElement)
         .filter(Boolean)
         .sort((a, b) => imageUrlScore(b) - imageUrlScore(a))[0];
       if (best) return best;
@@ -1530,6 +1580,28 @@
 
     const background = extractBackgroundImageUrl(slide);
     return normalizeImageUrl(background);
+  }
+
+  function getImageUrlFromElement(img) {
+    if (!img) return "";
+    const candidates = [
+      img.currentSrc,
+      img.src,
+      img.getAttribute?.("src"),
+      img.getAttribute?.("data-src"),
+      img.getAttribute?.("data-original"),
+      img.getAttribute?.("data-lazy-src"),
+      getBestSrcsetUrl(img.getAttribute?.("srcset") || "")
+    ];
+    return candidates.map(normalizeImageUrl).filter(Boolean).sort((a, b) => imageUrlScore(b) - imageUrlScore(a))[0] || "";
+  }
+
+  function getBestSrcsetUrl(srcset) {
+    return String(srcset || "")
+      .split(",")
+      .map((item) => item.trim().split(/\s+/)[0])
+      .filter(Boolean)
+      .sort((a, b) => imageUrlScore(b) - imageUrlScore(a))[0] || "";
   }
 
   function isBetterImageUrl(candidate, current) {
@@ -1575,7 +1647,7 @@
         pushUrl(url);
       }
       restoreCarouselIndex(root, indicators, originalIndex);
-      return urls.slice(0, 18);
+      return urls.slice(0, 30);
     }
 
     const nextButton = findCarouselNextButton(root, context.root || root);
@@ -1589,7 +1661,7 @@
       await waitForActiveSlideImage(root, before, 1200);
     }
 
-    return urls.length > initialImages.length ? urls.slice(0, 18) : initialImages;
+    return urls.length > initialImages.length ? urls.slice(0, 30) : initialImages;
   }
 
   async function activateCarouselIndex(root, targetIndex, searchRoot = root, indicators = findCarouselIndicators(root)) {
@@ -1706,7 +1778,7 @@
       if (urls.size >= expectedCount) break;
     }
 
-    return Array.from(urls).slice(0, 18);
+    return Array.from(urls).slice(0, 30);
   }
 
   async function collectCarouselImagesByIndicators(context, initialImages = [], expectedCount = 1) {
@@ -1725,7 +1797,7 @@
       if (urls.size >= expectedCount) break;
     }
 
-    return Array.from(urls).slice(0, 18);
+    return Array.from(urls).slice(0, 30);
   }
 
   function getCarouselImageCount(root = document) {
@@ -1862,11 +1934,11 @@
     const image = Array.from(root.querySelectorAll("img"))
       .filter((img) => {
         const rect = img.getBoundingClientRect();
-        const src = img.currentSrc || img.src || "";
+        const src = getImageUrlFromElement(img);
         return isOutsideCollector(img) && src && rect.width >= 160 && rect.height >= 160 && !isAvatarOrIcon(img, rect);
       })
       .sort((a, b) => elementArea(b) - elementArea(a))[0];
-    const imageSrc = normalizeImageUrl(image?.currentSrc || image?.src || "");
+    const imageSrc = getImageUrlFromElement(image);
     if (imageSrc) return [imageSrc];
 
     const background = Array.from(root.querySelectorAll("[style*='background-image']"))
@@ -1884,7 +1956,7 @@
     const candidates = getLargeMediaImages(root, 160);
 
     candidates.forEach((img) => {
-      const src = normalizeImageUrl(img.currentSrc || img.src);
+      const src = getImageUrlFromElement(img);
       if (src) urls.add(src);
     });
 
@@ -1895,14 +1967,14 @@
       if (src) urls.add(src);
     });
 
-    return Array.from(urls).slice(0, 18);
+    return Array.from(urls).slice(0, 30);
   }
 
   function getLargeMediaImages(root = document, minSize = 160) {
     return Array.from(root.querySelectorAll("img"))
       .filter((img) => {
         const rect = img.getBoundingClientRect();
-        const src = img.currentSrc || img.src || "";
+        const src = getImageUrlFromElement(img);
         return isOutsideCollector(img) &&
           src &&
           rect.width >= minSize &&
@@ -1942,7 +2014,7 @@
 
     return Array.from(urls)
       .filter((url) => !/avatar|icon|emoji|profile/i.test(url))
-      .slice(0, 18);
+      .slice(0, 30);
   }
 
   function getComments(root = document, limit = 5) {
@@ -2017,6 +2089,17 @@
       return parsed.href;
     } catch {
       return "";
+    }
+  }
+
+  function getImageKey(url) {
+    try {
+      const parsed = new URL(url, location.href);
+      return parsed.pathname
+        .replace(/\/(?:notes?_pre_post|note_pre_post_uhdr|note_pre_post|note_post)[^/]*\//i, "/")
+        .replace(/![^/]*$/, "");
+    } catch {
+      return String(url || "").split("?")[0].replace(/![^/]*$/, "");
     }
   }
 
